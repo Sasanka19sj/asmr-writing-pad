@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ASMR Writing Pad</title>
+<meta name="claude:search" content="A handwriting pad for stylus or finger that plays writing sounds such as pencil, chalk, brush and marker. Choose ink and paper, trace typed questions, and hide the tools while filming.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;font-family:system-ui,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#bar{position:fixed;left:8px;right:8px;bottom:8px;background:#1f2430ee;color:#fff;border-radius:16px;padding:8px;display:flex;flex-direction:column;gap:6px;max-height:60%;overflow:auto}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button{border:0;border-radius:10px;background:#3a4154;color:#fff;padding:10px 14px;font-size:15px;min-height:42px}
+button.on{background:#ffd166;color:#222;font-weight:700}
+.ink{width:36px;height:36px;min-height:36px;border-radius:50%;padding:0;border:3px solid #555}
+.ink.on{border-color:#ffd166}
+label{font-size:14px;display:flex;gap:6px;align-items:center}
+input[type=range]{width:120px}
+#log{position:fixed;top:8px;left:8px;background:#000c;color:#fff;padding:8px;border-radius:8px;font-size:13px;pointer-events:none}
+#badge{position:fixed;bottom:50%;left:8px;background:#ffd166;color:#222;padding:6px 10px;border-radius:8px;font-size:13px;pointer-events:none}
+#badge[hidden]{display:none}
+#exit{position:fixed;top:12px;right:12px;display:none;background:#444b5ecc;z-index:2}
+.clean #bar{display:none}
+.clean #exit{display:block}
+#panel{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:16px}
+#panel div{background:#fff;color:#222;border-radius:16px;padding:16px;width:min(600px,100%);display:flex;flex-direction:column;gap:10px}
+textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-webkit-user-select:text}
+</style></head><body>
+<canvas id="paper"></canvas><canvas id="ink"></canvas>
+<pre id="log" hidden></pre>
+<div id="badge" hidden>Eraser on</div>
+<button id="exit">&#10005; Exit</button>
+<div id="bar">
+ <div class="row" id="sounds"></div>
+ <div class="row" id="inks"></div>
+ <div class="row">
+  <button id="pap">Paper: Cream</button>
+  <label>Size <input id="size" type="range" min="0.5" max="2.5" step="0.1" value="1"></label>
+  <label>Volume <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
+ </div>
+ <div class="row">
+  <button id="eraser">Eraser</button><button id="undo">Undo</button><button id="clear">Clear</button>
+  <button id="qs">Questions</button><button id="next">Next question</button>
+  <button id="finger">Finger draws: Off</button>
+  <button id="test">Pen test</button>
+  <button id="clean">Recording mode</button>
+ </div>
+</div>
+<div id="panel"><div><b>Type one question per line. It appears faintly for you to trace.</b><textarea id="ta" placeholder="What is your favourite food?"></textarea><button id="save">Save and close</button></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const P=$('paper'),I=$('ink'),pc=P.getContext('2d'),ic=I.getContext('2d');
+const store={get(k,d){try{return localStorage.getItem(k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+// f: filter Hz, q: sharpness, g: level, grain: texture, tap: touch-down sound [Hz, level]
+const S={
+ 'Pencil':{f:3800,q:.8,g:.55,grain:.75,hp:1500,w:3,tap:[2500,.25]},
+ 'Ballpoint':{f:5200,q:2.5,g:.3,grain:.45,hp:2500,w:3,tap:[3500,.5]},
+ 'Fountain pen':{f:2600,q:3,g:.45,grain:.2,hp:900,w:5,tap:[1800,.2]},
+ 'Marker':{f:1500,q:5,g:.7,grain:.1,hp:500,w:13,tap:[700,.4],squeak:.05},
+ 'Chalk':{f:2300,q:.6,g:.8,grain:.95,hp:700,w:9,tap:[1200,.9]},
+ 'Brush':{f:900,q:.4,g:.7,grain:.05,hp:150,w:16,tap:[400,.15]},
+ 'Crayon':{f:1200,q:1,g:.85,grain:.85,hp:300,w:11,tap:[900,.35]},
+ 'Keyboard clicks':{f:2000,q:1,g:0,grain:0,hp:500,w:5,tap:[2200,.8],clicks:28},
+ 'Eraser':{f:700,q:.7,g:.8,grain:.4,hp:200,w:44,tap:[350,.3]}
+};
+const inks=['#1d1d1f','#1f4fbf','#c62839','#218a4b','#7b3fb5','#e07a10','#ffffff'];
+const papers=['Cream','Lined','Grid','White','Kraft','Chalkboard'];
+let cur=store.get('s','Pencil');if(!S[cur])cur='Pencil';
+let color=store.get('c',inks[0]),paper=+store.get('p',0)||0,qi=-1,strokes=[],live=null,finger=false,eraser=false;
+// ---- audio ----
+let ac,master,hp,bp,gain,osc,og,noise={};
+function makeNoise(grain){
+ const n=ac.sampleRate*3,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);let e=1,t=1;
+ for(let i=0;i<n;i++){if(i%180==0)t=Math.random()<grain*.5?Math.random()*.15:1-grain*.5+Math.random()*grain*1.6;e+=(t-e)*.08;d[i]=(Math.random()*2-1)*e*.6}
+ return b}
+let src;
+function audio(){
+ if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  master=ac.createGain();const comp=ac.createDynamicsCompressor();master.connect(comp).connect(ac.destination);
+  hp=ac.createBiquadFilter();hp.type='highpass';bp=ac.createBiquadFilter();bp.type='bandpass';gain=ac.createGain();gain.gain.value=0;
+  hp.connect(bp).connect(gain).connect(master);
+  osc=ac.createOscillator();og=ac.createGain();og.gain.value=0;osc.frequency.value=1900;osc.connect(og).connect(master);osc.start();
+  use(cur)}
+ if(ac.state!='running')ac.resume().catch(()=>{});
+ master.gain.value=+$('vol').value}
+function use(name){if(!ac)return;const s=S[name];
+ if(src){src.stop();src.disconnect()}
+ src=ac.createBufferSource();src.buffer=noise[name]||(noise[name]=makeNoise(s.grain));src.loop=true;src.connect(hp);src.start();
+ hp.frequency.value=s.hp;bp.frequency.value=s.f;bp.Q.value=s.q}
+function tap(s){const [f,l]=s.tap,n=ac.sampleRate*.04|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);
+ for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(n/7));
+ const a=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();a.buffer=b;fl.type='bandpass';fl.frequency.value=f*(.85+Math.random()*.3);fl.Q.value=1.2;g.gain.value=l;a.connect(fl).connect(g).connect(master);a.start()}
+function move(speed,pr,name=cur){const s=S[name],t=ac.currentTime,v=Math.min(speed/1.2,1);
+ const level=s.g*Math.pow(Math.max(v,.25),.5)*(.6+pr)*1.4;
+ for(const [p,x] of [[gain.gain,level],[og.gain,(s.squeak||0)*v*pr]]){p.setTargetAtTime(x,t,.012)}
+ clearTimeout(idle);idle=setTimeout(quiet,110);
+ bp.frequency.setTargetAtTime(s.f*(.75+v*.5),t,.02);
+ if(s.squeak)osc.frequency.setTargetAtTime(1500+v*900,t,.03)}
+let idle;
+function quiet(){if(!ac)return;clearTimeout(idle);for(const p of [gain.gain,og.gain])p.setTargetAtTime(0,ac.currentTime,.025)}
+// browsers only allow audio to start on some events, so wake it on all of them
+for(const n of ['pointerdown','pointerup','touchend','click','keydown'])addEventListener(n,audio,true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ac)audio()});
+function preview(){audio();tap(S[cur]);let i=0;const id=setInterval(()=>{if(S[cur].clicks){if(i%3==0)tap(S[cur])}else move(.4+Math.abs(Math.sin(i/4)),.6);if(++i>36){clearInterval(id);quiet()}},30)}
+// ---- drawing ----
+let W,H,D;
+function resize(){D=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;for(const c of [P,I]){c.width=W*D;c.height=H*D;c.getContext('2d').setTransform(D,0,0,D,0,0)}drawPaper();redraw()}
+function drawPaper(){const n=papers[paper];
+ pc.fillStyle={Cream:'#fbf5e6',Lined:'#fdfcf7',Grid:'#fdfcf7',White:'#fff',Kraft:'#c9a878',Chalkboard:'#21352c'}[n];pc.fillRect(0,0,W,H);
+ pc.strokeStyle='#8fb0d080';pc.lineWidth=1;pc.beginPath();
+ if(n=='Lined'||n=='Grid')for(let y=64;y<H;y+=48){pc.moveTo(0,y);pc.lineTo(W,y)}
+ if(n=='Grid')for(let x=48;x<W;x+=48){pc.moveTo(x,0);pc.lineTo(x,H)}
+ pc.stroke();
+ const q=questions()[qi];
+ if(q){const fs=Math.min(64,W/12);pc.font=`${fs}px cursive`;pc.textAlign='center';pc.fillStyle=n=='Chalkboard'?'#ffffff38':'#00000030';
+  const lines=[''];for(const w of q.split(' ')){const l=lines.at(-1),t=l?l+' '+w:w;if(l&&pc.measureText(t).width>W*.85)lines.push(w);else lines[lines.length-1]=t}
+  lines.forEach((l,i)=>pc.fillText(l,W/2,H*.3+i*fs*1.5))}}
+function seg(a,b,s){const n=s.name,base=S[n].w*s.size;
+ if(n=='Eraser'){ic.globalCompositeOperation='destination-out';ic.lineCap='round';ic.lineWidth=base;ic.beginPath();ic.moveTo(a.x,a.y);ic.lineTo(b.x+.01,b.y);ic.stroke();ic.globalCompositeOperation='source-over';return}
+ let w=base*(.45+b.p*1.1);if(n=='Marker')w=base;
+ ic.globalAlpha=n=='Pencil'?.75:n=='Crayon'?.85:1;ic.strokeStyle=ic.fillStyle=s.color;ic.lineCap=ic.lineJoin='round';
+ if(n=='Chalk'||n=='Crayon'){const d=Math.hypot(b.x-a.x,b.y-a.y),N=Math.ceil(d/2)+1;let r=(a.x*13+a.y*7+1)%997;const rnd=()=>(r=(r*137+71)%997)/997;
+  for(let i=0;i<N;i++){const x=a.x+(b.x-a.x)*i/N,y=a.y+(b.y-a.y)*i/N;for(let k=0;k<w*1.2;k++)ic.fillRect(x+(rnd()-.5)*w,y+(rnd()-.5)*w,1.3,1.3)}}
+ else{ic.lineWidth=w;ic.beginPath();ic.moveTo(a.x,a.y);ic.lineTo(b.x,b.y);ic.stroke()}
+ ic.globalAlpha=1}
+function redraw(){ic.clearRect(0,0,W,H);for(const s of strokes){seg(s.pts[0],s.pts[0],s);for(let i=1;i<s.pts.length;i++)seg(s.pts[i-1],s.pts[i],s)}}
+const pt=e=>({x:e.clientX,y:e.clientY,p:e.pointerType=='pen'?e.pressure:.5,t:e.timeStamp});
+let dist=0;
+// S Pen side button reports as bit 2 (barrel) or 32 (eraser)
+// some tablets report the button only while the pen hovers, so remember it
+let hoverBtn=false,hoverAt=0;
+const pressed=e=>e.pointerType!='touch'&&((e.buttons&34)!=0||e.button==2||e.button==5);
+// inside the Android app the native code reports the button, held and released
+const NATIVE=navigator.userAgent.includes('PadApp');
+let penHeld=false;
+function setPenButton(h){penHeld=h;
+ if(!live)return;
+ const was=live.name=='Eraser';if(was==(eraser||h))return;
+ const last=live.pts.at(-1),young=last.t-live.pts[0].t<120,id=live.id;
+ end();
+ // drop the few ink dots drawn before the button signal arrived
+ if(!was&&young){strokes.pop();redraw()}
+ begin({pointerId:id,pointerType:'pen',clientX:last.x,clientY:last.y,pressure:last.p,timeStamp:last.t,buttons:1,button:0})}
+const erasing=e=>eraser||(NATIVE?(e.pointerType!='touch'&&penHeld):(pressed(e)||(e.pointerType=='pen'&&hoverBtn)));
+const seen={};
+function report(e){if(e.pointerType=='pen'&&!e.buttons){hoverBtn=(e.button==2||e.button==5);}
+ if(e.pointerType=='pen'&&(e.buttons&34))hoverBtn=!live;
+ if($('log').hidden)return;
+ seen[`${e.type} ${e.pointerType} button=${e.button} buttons=${e.buttons}`]=1;$('log').textContent='Pen test (screenshot this)\n'+Object.keys(seen).slice(-14).join('\n')}
+for(const n of ['pointerdown','pointermove','pointerup','pointercancel','contextmenu','auxclick'])addEventListener(n,e=>{if(e.target==I)report(e)},true);
+function begin(e){const name=erasing(e)?'Eraser':cur;use(name);
+ live={id:e.pointerId,name,color,size:+$('size').value,pts:[pt(e)]};strokes.push(live);seg(live.pts[0],live.pts[0],live);tap(S[name]);dist=0}
+function end(){if(!live)return;if(live.name=='Eraser')use(cur);live=null;quiet()}
+I.addEventListener('pointerdown',e=>{if(live||(e.pointerType=='touch'&&!finger))return;e.preventDefault();audio();
+ try{I.setPointerCapture(e.pointerId)}catch(_){}
+ begin(e)});
+I.addEventListener('pointermove',e=>{if(!live||e.pointerId!=live.id)return;
+ if(erasing(e)!=(live.name=='Eraser')){end();begin(e);return}
+ const list=e.getCoalescedEvents?.();for(const c of (list&&list.length?list:[e])){const a=live.pts.at(-1),b=pt(c),d=Math.hypot(b.x-a.x,b.y-a.y);if(!d)continue;
+  live.pts.push(b);seg(a,b,live);move(d/Math.max(b.t-a.t,4),b.p,live.name);
+  dist+=d;if(S[live.name].clicks&&dist>S[live.name].clicks){tap(S[live.name]);dist=0}}});
+for(const n of ['pointerup','pointercancel','lostpointercapture'])I.addEventListener(n,e=>{if(live&&e.pointerId==live.id)end()});
+document.addEventListener('contextmenu',e=>e.preventDefault());
+// ---- controls ----
+function questions(){return store.get('q',$('ta').value).split('\n').map(s=>s.trim()).filter(Boolean)}
+function mark(){for(const b of $('sounds').children)b.classList.toggle('on',b.textContent==cur);for(const b of $('inks').children)b.classList.toggle('on',b.dataset.c==color);$('pap').textContent='Paper: '+papers[paper]}
+for(const n in S){if(n=='Eraser')continue;const b=document.createElement('button');b.textContent=n;b.onclick=()=>{cur=n;store.set('s',n);audio();use(n);mark();preview()};$('sounds').append(b)}
+for(const c of inks){const b=document.createElement('button');b.className='ink';b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Ink '+c);b.onclick=()=>{color=c;store.set('c',c);mark()};$('inks').append(b)}
+$('pap').onclick=()=>{paper=(paper+1)%papers.length;store.set('p',paper);
+ if(papers[paper]=='Chalkboard')color='#ffffff';else if(color=='#ffffff')color=inks[0];
+ mark();drawPaper()};
+$('vol').oninput=()=>{if(master)master.gain.value=+$('vol').value};
+function setEraser(on){eraser=on;$('eraser').classList.toggle('on',on);$('badge').hidden=!on}
+$('eraser').onclick=()=>setEraser(!eraser);
+// this tablet sends the S Pen button as a "context menu" signal with no release, so each click switches
+let lastClick=-1000;
+addEventListener('contextmenu',e=>{e.preventDefault();
+ if(NATIVE||e.pointerType=='touch'||$('panel').style.display=='flex')return;
+ const now=performance.now();if(now-lastClick<500)return;lastClick=now;audio();setEraser(!eraser)},true);
+$('test').onclick=()=>{$('log').hidden=!$('log').hidden;for(const k in seen)delete seen[k];$('log').textContent='Pen test: hover, then write with the button held';$('test').classList.toggle('on',!$('log').hidden)};
+$('undo').onclick=()=>{strokes.pop();redraw()};
+$('clear').onclick=()=>{strokes=[];redraw()};
+$('next').onclick=()=>{const q=questions();if(!q.length){$('qs').click();return}qi=(qi+1)%q.length;strokes=[];redraw();drawPaper()};
+$('qs').onclick=()=>{$('ta').value=store.get('q',$('ta').value);$('panel').style.display='flex'};
+$('save').onclick=()=>{store.set('q',$('ta').value);$('panel').style.display='none';qi=-1;drawPaper()};
+$('finger').onclick=()=>{finger=!finger;$('finger').textContent='Finger draws: '+(finger?'On':'Off')};
+$('clean').onclick=()=>{document.body.classList.add('clean');document.documentElement.requestFullscreen?.().catch(()=>{})};
+$('exit').onclick=()=>{document.body.classList.remove('clean');if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('clean')});
+addEventListener('resize',resize);
+if(!paper&&color=='#ffffff')color=inks[0];
+mark();resize();
+</script></body></html>
