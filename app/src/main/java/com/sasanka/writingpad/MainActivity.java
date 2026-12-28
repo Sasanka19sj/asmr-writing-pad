@@ -2,6 +2,7 @@ package com.sasanka.writingpad;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -28,6 +29,25 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    private void log(String line) {
+        web.evaluateJavascript("window.penLog&&penLog('" + line + "')", null);
+    }
+
+    private void setHeld(boolean held) {
+        if (held == penHeld) return;
+        penHeld = held;
+        web.evaluateJavascript("window.setPenButton&&setPenButton(" + held + ")", null);
+    }
+
+    // Some devices send the pen button as a key press.
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int code = e.getKeyCode();
+        log("key " + code + " action=" + e.getAction());
+        if (code >= 308 && code <= 311) setHeld(e.getAction() == KeyEvent.ACTION_DOWN);
+        return super.dispatchKeyEvent(e);
+    }
+
     // Tell the page whether the S Pen side button is being held.
     private void readPen(MotionEvent e, boolean samsungButtonAction) {
         int tool = e.getToolType(0);
@@ -35,10 +55,7 @@ public class MainActivity extends Activity {
         int mask = MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY;
         boolean held = samsungButtonAction || tool == MotionEvent.TOOL_TYPE_ERASER
                 || (e.getButtonState() & mask) != 0;
-        if (held != penHeld) {
-            penHeld = held;
-            web.evaluateJavascript("window.setPenButton&&setPenButton(" + held + ")", null);
-        }
+        setHeld(held);
     }
 
     @Override
@@ -46,6 +63,7 @@ public class MainActivity extends Activity {
         // Some Samsung tablets use their own actions 211-214 (down, up, move, cancel)
         // while the pen button is held. Translate them so the page receives the stroke.
         int action = e.getActionMasked();
+        log("touch action=" + action + " tool=" + e.getToolType(0) + " buttons=" + e.getButtonState());
         boolean samsung = action >= 211 && action <= 214;
         if (samsung) e.setAction(action - 211);
         readPen(e, samsung);
@@ -54,6 +72,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        log("hover action=" + e.getActionMasked() + " tool=" + e.getToolType(0) + " buttons=" + e.getButtonState());
         readPen(e, false); // pen hovering above the screen
         return super.dispatchGenericMotionEvent(e);
     }
