@@ -131,6 +131,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        // the old sound system can stay silent after the app was in the background
+        web.evaluateJavascript("window.resetAudio&&resetAudio()", null);
         hideBars();
     }
 

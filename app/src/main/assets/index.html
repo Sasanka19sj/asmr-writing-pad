@@ -85,6 +85,12 @@ function audio(){
   use(cur)}
  if(ac.state!='running')ac.resume().catch(()=>{});
  master.gain.value=+$('vol').value}
+// throw the sound system away and build a fresh one
+function resetAudio(){if(!ac)return;stopRec();clearTimeout(idle);const old=ac;ac=null;src=null;noise={};old.close().catch(()=>{});audio()}
+// a working sound system has a moving clock; rebuild it if the clock is stuck
+let checking=false;
+function checkAudio(){if(!ac||checking||rec)return;checking=true;const c=ac,t=c.currentTime;
+ setTimeout(()=>{checking=false;if(c==ac&&!document.hidden&&c.currentTime==t)resetAudio()},300)}
 function use(name){if(!ac)return;const s=S[name];
  if(src){src.stop();src.disconnect()}
  src=ac.createBufferSource();src.buffer=noise[name]||(noise[name]=makeNoise(s.grain));src.loop=true;src.connect(hp);src.start();
@@ -151,7 +157,7 @@ function report(e){if(navigator.userAgent.includes('PadApp'))return;if(e.pointer
  seen[`${e.type} ${e.pointerType} button=${e.button} buttons=${e.buttons}`]=1;$('log').textContent='Pen test (screenshot this)\n'+Object.keys(seen).slice(-14).join('\n')}
 function penLog(line){if($('log').hidden)return;seen[line]=1;$('log').textContent='Pen test (screenshot this)\n'+Object.keys(seen).slice(-20).join('\n')}
 for(const n of ['pointerdown','pointermove','pointerup','pointercancel','contextmenu','auxclick'])addEventListener(n,e=>{if(e.target==I)report(e)},true);
-function begin(e){const name=erasing(e)?'Eraser':cur;use(name);
+function begin(e){checkAudio();const name=erasing(e)?'Eraser':cur;use(name);
  live={id:e.pointerId,name,color,size:+$('size').value,pts:[pt(e)]};strokes.push(live);seg(live.pts[0],live.pts[0],live);tap(S[name]);dist=0}
 function end(){if(!live)return;if(live.name=='Eraser')use(cur);live=null;quiet()}
 I.addEventListener('pointerdown',e=>{if(live||(e.pointerType=='touch'&&!finger))return;e.preventDefault();audio();
