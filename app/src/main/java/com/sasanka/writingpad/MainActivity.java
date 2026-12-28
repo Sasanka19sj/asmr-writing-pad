@@ -12,6 +12,7 @@ import android.webkit.WebView;
 public class MainActivity extends Activity {
     private WebView web;
     private boolean penHeld = false;
+    private Recorder recorder;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -23,6 +24,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(s.getUserAgentString() + " PadApp");
+        recorder = new Recorder(getApplicationContext());
+        web.addJavascriptInterface(recorder, "PadRec");
         web.setOnLongClickListener(v -> true);
         web.setHapticFeedbackEnabled(false);
         setContentView(web);
@@ -133,6 +136,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        // keep the audio if the app is closed or switched away while recording
+        web.evaluateJavascript("window.leaveRecording&&leaveRecording()", null);
+        recorder.stop();
         web.onPause();
         super.onPause();
     }

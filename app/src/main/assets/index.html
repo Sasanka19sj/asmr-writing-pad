@@ -15,9 +15,11 @@ button.on{background:#ffd166;color:#222;font-weight:700}
 .ink.on{border-color:#ffd166}
 label{font-size:14px;display:flex;gap:6px;align-items:center}
 input[type=range]{width:120px}
-#log{position:fixed;top:8px;left:8px;background:#000c;color:#fff;padding:8px;border-radius:8px;font-size:13px;pointer-events:none}
+#log{position:fixed;top:60px;left:8px;background:#000c;color:#fff;padding:8px;border-radius:8px;font-size:13px;pointer-events:none}
 #badge{position:fixed;bottom:50%;left:8px;background:#ffd166;color:#222;padding:6px 10px;border-radius:8px;font-size:13px;pointer-events:none}
 #badge[hidden]{display:none}
+.clean #quick{display:flex}
+#quick{display:none;position:fixed;top:12px;left:12px;gap:8px;z-index:2}
 #exit{position:fixed;top:12px;right:12px;display:none;background:#444b5ecc;z-index:2}
 .clean #bar{display:none}
 .clean #exit{display:block}
@@ -28,6 +30,7 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
 <canvas id="paper"></canvas><canvas id="ink"></canvas>
 <pre id="log" hidden></pre>
 <div id="badge" hidden>Eraser on</div>
+<div id="quick"></div>
 <button id="exit">&#10005; Exit</button>
 <div id="bar">
  <div class="row" id="sounds"></div>
@@ -67,7 +70,7 @@ const papers=['Cream','Lined','Grid','White','Kraft','Chalkboard'];
 let cur=store.get('s','Pencil');if(!S[cur])cur='Pencil';
 let color=store.get('c',inks[0]),paper=+store.get('p',0)||0,qi=-1,strokes=[],live=null,finger=false,eraser=false;
 // ---- audio ----
-let ac,master,hp,bp,gain,osc,og,noise={};
+let ac,comp,master,hp,bp,gain,osc,og,noise={};
 function makeNoise(grain){
  const n=ac.sampleRate*3,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);let e=1,t=1;
  for(let i=0;i<n;i++){if(i%180==0)t=Math.random()<grain*.5?Math.random()*.15:1-grain*.5+Math.random()*grain*1.6;e+=(t-e)*.08;d[i]=(Math.random()*2-1)*e*.6}
@@ -75,7 +78,7 @@ function makeNoise(grain){
 let src;
 function audio(){
  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
-  master=ac.createGain();const comp=ac.createDynamicsCompressor();master.connect(comp).connect(ac.destination);
+  master=ac.createGain();comp=ac.createDynamicsCompressor();master.connect(comp).connect(ac.destination);
   hp=ac.createBiquadFilter();hp.type='highpass';bp=ac.createBiquadFilter();bp.type='bandpass';gain=ac.createGain();gain.gain.value=0;
   hp.connect(bp).connect(gain).connect(master);
   osc=ac.createOscillator();og=ac.createGain();og.gain.value=0;osc.frequency.value=1900;osc.connect(og).connect(master);osc.start();
@@ -163,9 +166,9 @@ for(const n of ['pointerup','pointercancel','lostpointercapture'])I.addEventList
 document.addEventListener('contextmenu',e=>e.preventDefault());
 // ---- controls ----
 function questions(){return store.get('q',$('ta').value).split('\n').map(s=>s.trim()).filter(Boolean)}
-function mark(){for(const b of $('sounds').children)b.classList.toggle('on',b.textContent==cur);for(const b of $('inks').children)b.classList.toggle('on',b.dataset.c==color);$('pap').textContent='Paper: '+papers[paper]}
+function mark(){for(const b of $('sounds').children)b.classList.toggle('on',b.textContent==cur);for(const b of [...$('inks').children,...$('quick').children])b.classList.toggle('on',b.dataset.c==color);$('pap').textContent='Paper: '+papers[paper]}
 for(const n in S){if(n=='Eraser')continue;const b=document.createElement('button');b.textContent=n;b.onclick=()=>{cur=n;store.set('s',n);audio();use(n);mark();preview()};$('sounds').append(b)}
-for(const c of inks){const b=document.createElement('button');b.className='ink';b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Ink '+c);b.onclick=()=>{color=c;store.set('c',c);mark()};$('inks').append(b)}
+for(const c of inks){const b=document.createElement('button');b.className='ink';b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Ink '+c);b.onclick=()=>{color=c;store.set('c',c);mark()};$('inks').append(b);const q=b.cloneNode();q.onclick=b.onclick;$('quick').append(q)}
 $('pap').onclick=()=>{paper=(paper+1)%papers.length;store.set('p',paper);
  if(papers[paper]=='Chalkboard')color='#ffffff';else if(color=='#ffffff')color=inks[0];
  mark();drawPaper()};
@@ -184,8 +187,18 @@ $('next').onclick=()=>{const q=questions();if(!q.length){$('qs').click();return}
 $('qs').onclick=()=>{$('ta').value=store.get('q',$('ta').value);$('panel').style.display='flex'};
 $('save').onclick=()=>{store.set('q',$('ta').value);$('panel').style.display='none';qi=-1;drawPaper()};
 $('finger').onclick=()=>{finger=!finger;$('finger').textContent='Finger draws: '+(finger?'On':'Off')};
-$('clean').onclick=()=>{document.body.classList.add('clean');document.documentElement.requestFullscreen?.().catch(()=>{})};
-$('exit').onclick=()=>{document.body.classList.remove('clean');if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
+// ---- sound recording (Android app only): the app's own sounds, not the microphone
+let rec=null;
+function startRec(){if(!window.PadRec||rec)return;audio();PadRec.start(ac.sampleRate);
+ rec=ac.createScriptProcessor(4096,1,1);
+ rec.onaudioprocess=e=>{const f=e.inputBuffer.getChannelData(0),b=new Uint8Array(f.length*2),v=new DataView(b.buffer);
+  for(let i=0;i<f.length;i++)v.setInt16(i*2,Math.max(-1,Math.min(1,f[i]))*32767,true);
+  PadRec.add(btoa(String.fromCharCode.apply(null,b)))};
+ comp.connect(rec);rec.connect(ac.destination)}
+function stopRec(){if(!rec)return;rec.onaudioprocess=null;comp.disconnect(rec);rec.disconnect();rec=null;PadRec.stop()}
+function leaveRecording(){stopRec();document.body.classList.remove('clean')}
+$('clean').onclick=()=>{startRec();document.body.classList.add('clean');document.documentElement.requestFullscreen?.().catch(()=>{})};
+$('exit').onclick=()=>{leaveRecording();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('clean')});
 addEventListener('resize',resize);
 if(!paper&&color=='#ffffff')color=inks[0];
