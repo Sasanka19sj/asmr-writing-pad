@@ -48,6 +48,43 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    private boolean isPen(MotionEvent e) {
+        int tool = e.getToolType(0);
+        return tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER;
+    }
+
+    // The web view ignores strokes made with the pen button held, so give it a
+    // copy of the event with no buttons. The page learns about the button separately.
+    private MotionEvent withoutButtons(MotionEvent e) {
+        int count = e.getPointerCount();
+        int history = e.getHistorySize();
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        for (int i = 0; i < count; i++) {
+            props[i] = new MotionEvent.PointerProperties();
+            e.getPointerProperties(i, props[i]);
+            props[i].toolType = MotionEvent.TOOL_TYPE_STYLUS;
+            coords[i] = new MotionEvent.PointerCoords();
+        }
+        MotionEvent copy = null;
+        for (int h = 0; h <= history; h++) {
+            boolean now = h == history;
+            long time = now ? e.getEventTime() : e.getHistoricalEventTime(h);
+            for (int i = 0; i < count; i++) {
+                if (now) e.getPointerCoords(i, coords[i]);
+                else e.getHistoricalPointerCoords(i, h, coords[i]);
+            }
+            if (copy == null) {
+                copy = MotionEvent.obtain(e.getDownTime(), time, e.getAction(), count, props, coords,
+                        e.getMetaState(), 0, e.getXPrecision(), e.getYPrecision(), e.getDeviceId(),
+                        e.getEdgeFlags(), e.getSource(), e.getFlags());
+            } else {
+                copy.addBatch(time, coords, e.getMetaState());
+            }
+        }
+        return copy;
+    }
+
     // Tell the page whether the S Pen side button is being held.
     private void readPen(MotionEvent e, boolean samsungButtonAction) {
         int tool = e.getToolType(0);
@@ -66,15 +103,25 @@ public class MainActivity extends Activity {
         log("touch action=" + action + " tool=" + e.getToolType(0) + " buttons=" + e.getButtonState());
         boolean samsung = action >= 211 && action <= 214;
         if (samsung) e.setAction(action - 211);
+        if (!isPen(e)) return super.dispatchTouchEvent(e);
         readPen(e, samsung);
-        return super.dispatchTouchEvent(e);
+        MotionEvent plain = withoutButtons(e);
+        boolean handled = super.dispatchTouchEvent(plain);
+        plain.recycle();
+        return handled;
     }
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
         log("hover action=" + e.getActionMasked() + " tool=" + e.getToolType(0) + " buttons=" + e.getButtonState());
+        if (!isPen(e)) return super.dispatchGenericMotionEvent(e);
         readPen(e, false); // pen hovering above the screen
-        return super.dispatchGenericMotionEvent(e);
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE) return true;
+        MotionEvent plain = withoutButtons(e);
+        boolean handled = super.dispatchGenericMotionEvent(plain);
+        plain.recycle();
+        return handled;
     }
 
     @Override
