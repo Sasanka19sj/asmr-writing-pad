@@ -22,7 +22,7 @@ input[type=range]{width:120px}
 #quick{display:none;position:fixed;top:12px;left:12px;gap:8px;z-index:2}
 #tq{display:none;position:fixed;right:12px;bottom:12px;gap:8px;z-index:2;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 24px)}
 .clean #tq,.arranging #tq{display:flex}
-.arranging #tq button:not(#exit){display:none}
+.arranging #tq{display:none}
 .float{position:fixed;z-index:3;touch-action:none;cursor:grab}
 .float[hidden]{display:none}
 #ring{width:110px;height:110px}
@@ -32,7 +32,8 @@ input[type=range]{width:120px}
 #qnum,#diff{background:#ffd166;color:#222;border-radius:999px;padding:8px 18px;font-size:22px;font-weight:700;white-space:nowrap}
 #ring circle{fill:#1f2430dd;stroke:#ffd166;stroke-width:7;transform:rotate(-90deg);transform-origin:50% 50%}
 #ring text{fill:#fff;font-size:34px;font-weight:700}
-#exit{background:#444b5e}
+#exit{position:fixed;top:12px;right:12px;display:none;background:#444b5ecc;z-index:2}
+.clean #exit,.arranging #exit{display:block}
 .clean #bar{display:none}
 .arranging #bar{display:none}
 #panel{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:16px}
@@ -43,7 +44,8 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
 <pre id="log" hidden></pre>
 <div id="badge" hidden>Eraser on</div>
 <div id="quick"></div>
-<div id="tq"><button class="tgo"></button><button class="tdur"></button><button class="tok" aria-label="Correct">&#10003;</button><button class="tno" aria-label="Wrong">&#10007;</button><button class="tcm" aria-label="Comment card">&#128172;</button><button class="tlv"></button><button id="exit">&#10005; Exit</button></div>
+<div id="tq"><button class="tgo"></button><button class="tdur"></button><button class="tok" aria-label="Correct">&#10003;</button><button class="tno" aria-label="Wrong">&#10007;</button><button class="tcm" aria-label="Comment card">&#128172;</button><button class="tlv"></button></div>
+<button id="exit">&#10005; Exit</button>
 <div id="msg" class="float" hidden></div>
 <div id="up" class="float" hidden>Time's up! &#9995;</div>
 <div id="comment" class="float" hidden>Comment your answer &#128071;</div>
