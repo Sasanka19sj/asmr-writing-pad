@@ -20,18 +20,20 @@ input[type=range]{width:120px}
 #badge[hidden]{display:none}
 .clean #quick{display:flex}
 #quick{display:none;position:fixed;top:12px;left:12px;gap:8px;z-index:2}
-#tq{display:none;position:fixed;top:58px;left:12px;gap:8px;z-index:2}
-.clean #tq{display:flex}
+#tq{display:none;position:fixed;right:12px;bottom:12px;gap:8px;z-index:2;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 24px)}
+.clean #tq,.arranging #tq{display:flex}
+.arranging #tq button:not(#exit){display:none}
 .float{position:fixed;z-index:3;touch-action:none;cursor:grab}
 .float[hidden]{display:none}
 #ring{width:110px;height:110px}
 #msg{background:#1f2430ee;color:#fff;border:3px solid #ffd166;border-radius:20px;padding:14px 22px;font-size:26px;font-weight:700;white-space:nowrap}
-#check{width:150px;height:150px}
+#check,#cross{width:150px;height:150px}
+#up,#comment{background:#1f2430ee;color:#fff;border:3px solid #ffd166;border-radius:20px;padding:14px 22px;font-size:26px;font-weight:700;white-space:nowrap}
+#qnum,#diff{background:#ffd166;color:#222;border-radius:999px;padding:8px 18px;font-size:22px;font-weight:700;white-space:nowrap}
 #ring circle{fill:#1f2430dd;stroke:#ffd166;stroke-width:7;transform:rotate(-90deg);transform-origin:50% 50%}
 #ring text{fill:#fff;font-size:34px;font-weight:700}
-#exit{position:fixed;top:12px;right:12px;display:none;background:#444b5ecc;z-index:2}
+#exit{background:#444b5e}
 .clean #bar{display:none}
-.clean #exit,.arranging #exit{display:block}
 .arranging #bar{display:none}
 #panel{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:16px}
 #panel div{background:#fff;color:#222;border-radius:16px;padding:16px;width:min(600px,100%);display:flex;flex-direction:column;gap:10px}
@@ -41,11 +43,15 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
 <pre id="log" hidden></pre>
 <div id="badge" hidden>Eraser on</div>
 <div id="quick"></div>
-<div id="tq"><button class="tgo"></button><button class="tdur"></button><button class="tok" aria-label="Correct answer sound">&#10003;</button></div>
+<div id="tq"><button class="tgo"></button><button class="tdur"></button><button class="tok" aria-label="Correct">&#10003;</button><button class="tno" aria-label="Wrong">&#10007;</button><button class="tcm" aria-label="Comment card">&#128172;</button><button class="tlv"></button><button id="exit">&#10005; Exit</button></div>
 <div id="msg" class="float" hidden></div>
+<div id="up" class="float" hidden>Time's up! &#9995;</div>
+<div id="comment" class="float" hidden>Comment your answer &#128071;</div>
+<div id="qnum" class="float" hidden></div>
+<div id="diff" class="float" hidden></div>
+<svg id="cross" class="float" hidden viewBox="0 0 100 100" aria-label="Wrong"><circle cx="50" cy="50" r="46" fill="#d32f3f"/><path d="M32 32 L68 68 M68 32 L32 68" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/></svg>
 <svg id="check" class="float" hidden viewBox="0 0 100 100" aria-label="Correct"><circle cx="50" cy="50" r="46" fill="#22a447"/><path d="M27 52 L43 68 L74 34" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <svg id="ring" class="float" hidden viewBox="0 0 96 96" role="button" aria-label="Cancel timer"><circle cx="48" cy="48" r="43" pathLength="100" stroke-dasharray="100"/><text x="48" y="60" text-anchor="middle"></text></svg>
-<button id="exit">&#10005; Exit</button>
 <div id="bar">
  <div class="row" id="sounds"></div>
  <div class="row" id="inks"></div>
@@ -56,7 +62,7 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
  </div>
  <div class="row">
   <button class="tgo"></button><button class="tdur"></button><button class="tok">&#10003; Correct</button>
-  <button id="tick"></button><button id="ending"></button><button id="arrange">Move items</button>
+  <button id="tick"></button><button id="ending"></button><button class="tno">&#10007; Wrong</button><button class="tcm">&#128172; Comment card</button><button class="tlv"></button><button id="qtoggle"></button><button id="qreset">Restart numbering</button><button id="arrange">Move items</button>
  </div>
  <div class="row">
   <button id="eraser">Eraser</button><button id="undo">Undo</button><button id="clear">Clear</button>
@@ -149,9 +155,11 @@ let dur=+store.get('td',10),tickName=store.get('tk','Wooden tick'),endName=store
 if(!LENGTHS.includes(dur))dur=10;if(!TICKS[tickName])tickName='Wooden tick';if(!ENDS[endName])endName='Singing bowl';
 function labels(){for(const b of document.querySelectorAll('.tgo'))b.textContent='\u23f1 Start';
  for(const b of document.querySelectorAll('.tdur'))b.textContent=dur+'s';
+  for(const b of document.querySelectorAll('.tlv'))b.textContent='Level: '+level;
+ $('qtoggle').textContent='Question number: '+(qOn?'On':'Off');
  $('tick').textContent='Tick: '+tickName;$('ending').textContent='End: '+endName}
 // floating items: drag to move, position is remembered as a share of the screen
-const HOME={ring:[.5,.13],msg:[.5,.25],check:[.5,.45]};let arranging=false,dragging=null;
+const HOME={ring:[.5,.2],msg:[.5,.32],check:[.5,.5],cross:[.5,.5],up:[.5,.32],comment:[.5,.72],qnum:[.25,.13],diff:[.75,.13]};let arranging=false,dragging=null;
 function spot(id){try{const p=JSON.parse(store.get('pos_'+id,''));if(p.length==2)return p}catch(e){}return HOME[id]}
 function place(id,p=spot(id)){const el=$(id),b=el.getBoundingClientRect(),clamp=(v,max)=>Math.max(0,Math.min(v,max));
  el.style.left=clamp(p[0]*innerWidth-b.width/2,innerWidth-b.width)+'px';el.style.top=clamp(p[1]*innerHeight-b.height/2,innerHeight-b.height)+'px'}
@@ -166,20 +174,35 @@ function floating(id,onTap){const el=$(id);let from=null;
   const p=[(from.cx+dx)/innerWidth,(from.cy+dy)/innerHeight];place(id,p);store.set('pos_'+id,JSON.stringify(p))});
  for(const n of ['pointerup','pointercancel'])el.addEventListener(n,e=>{if(!from||e.pointerId!=from.id)return;
   const tap=!from.moved&&n=='pointerup';from=null;dragging=null;if(tap&&!arranging&&onTap)onTap()})}
-let lead=null,checkTimer=null;
-function stopTimer(){clearInterval(timer);clearTimeout(lead);timer=lead=null;if(!arranging){hide('ring');hide('msg')}}
-function showCheck(){audio();sparkle();clearTimeout(checkTimer);show('check');
- const off=()=>{if(dragging=='check')checkTimer=setTimeout(off,500);else if(!arranging)hide('check')};checkTimer=setTimeout(off,5000)}
-function arrange(on){if(on==arranging)return;stopTimer();clearTimeout(checkTimer);arranging=on;document.body.classList.toggle('arranging',on);$('exit').textContent=on?'\u2713 Done':'\u2715 Exit';
- if(on){$('msg').textContent='I will give you '+dur+' seconds';$('ring').querySelector('text').textContent=dur;show('msg');show('ring');show('check')}
- else{hide('msg');hide('ring');hide('check')}}
+let lead=null;const offs={};
+const LEVELS={Off:'',Easy:'Easy \ud83d\ude42',Medium:'Medium \ud83e\udd14',Hard:'Hard \ud83d\udd25'};
+let level=store.get('lv','Medium'),qOn=store.get('qon','1')=='1',qNo=+store.get('qno',1)||1,answered=false;
+if(!(level in LEVELS))level='Medium';
+// question number and difficulty stay on screen while recording
+function badges(){const on=arranging||document.body.classList.contains('clean');
+ $('qnum').textContent='Question '+qNo;$('diff').textContent=LEVELS[level]||'Difficulty';
+ if(on&&(qOn||arranging))show('qnum');else hide('qnum');
+ if(on&&(level!='Off'||arranging))show('diff');else hide('diff')}
+function setNumber(n){qNo=n;answered=false;store.set('qno',n);badges()}
+function dismiss(...ids){for(const id of ids){clearTimeout(offs[id]);if(!arranging)hide(id)}}
+// show an item for a while; it stays as long as it is being dragged
+function flash(id,ms,then){dismiss(id);show(id);const off=()=>{if(dragging==id){offs[id]=setTimeout(off,500);return}if(!arranging)hide(id);if(then)then()};offs[id]=setTimeout(off,ms)}
+function stopTimer(){clearInterval(timer);clearTimeout(lead);timer=lead=null;dismiss('ring','msg','up','comment')}
+function verdict(ok){arrange(false);stopTimer();dismiss('check','cross');audio();
+ if(ok)sparkle();else{tone(330,.45,.3,0,300);tone(247,.45,.5,.16,220)}
+ answered=true;flash(ok?'check':'cross',5000)}
+function commentCard(){audio();tone(880,.25,.3,0,1175);flash('comment',5000)}
+function arrange(on){if(on==arranging)return;stopTimer();dismiss('check','cross');arranging=on;document.body.classList.toggle('arranging',on);$('exit').textContent=on?'\u2713 Done':'\u2715 Exit';$('arrange').classList.toggle('on',on);
+ if(on){$('msg').textContent='I will give you '+dur+' seconds';$('ring').querySelector('text').textContent=dur;for(const id in HOME)show(id)}
+ else for(const id in HOME)hide(id);
+ badges()}
 // show the message first, then start counting by itself
-function startTimer(){audio();arrange(false);stopTimer();hide('check');const total=dur;
+function startTimer(){audio();arrange(false);stopTimer();dismiss('check','cross');if(answered)setNumber(qNo+1);const total=dur;
  $('msg').textContent='I will give you '+total+' seconds';show('msg');tone(520,.4,.25,0,780);
  const go=()=>{if(dragging=='msg'){lead=setTimeout(go,500);return}hide('msg');countDown(total)};lead=setTimeout(go,2500)}
 function countDown(total){const start=performance.now(),tick=TICKS[tickName],end=ENDS[endName];let beat=0,next=0;
  const step=()=>{const el=(performance.now()-start)/1000,left=total-el;
-  if(left<=0){stopTimer();end();return}
+  if(left<=0){stopTimer();end();flash('up',2500,commentCard);return}
   if(el>=next){tick(beat++);next+=(total-next<=3.01)?.5:1}
   $('ring').querySelector('text').textContent=Math.ceil(left);
   $('ring').querySelector('circle').style.strokeDashoffset=100*el/total};
@@ -187,10 +210,16 @@ function countDown(total){const start=performance.now(),tick=TICKS[tickName],end
 const cycle=(list,v)=>list[(list.indexOf(v)+1)%list.length];
 for(const b of document.querySelectorAll('.tgo'))b.onclick=startTimer;
 for(const b of document.querySelectorAll('.tdur'))b.onclick=()=>{dur=cycle(LENGTHS,dur);store.set('td',dur);labels()};
-for(const b of document.querySelectorAll('.tok'))b.onclick=()=>{arrange(false);showCheck()};
+for(const b of document.querySelectorAll('.tok'))b.onclick=()=>verdict(true);
+for(const b of document.querySelectorAll('.tno'))b.onclick=()=>verdict(false);
+for(const b of document.querySelectorAll('.tcm'))b.onclick=()=>{arrange(false);stopTimer();commentCard()};
+for(const b of document.querySelectorAll('.tlv'))b.onclick=()=>{level=cycle(Object.keys(LEVELS),level);store.set('lv',level);labels();badges()};
+$('qtoggle').onclick=()=>{qOn=!qOn;store.set('qon',qOn?'1':'0');labels();badges()};
+$('qreset').onclick=()=>setNumber(1);
 $('tick').onclick=()=>{tickName=cycle(Object.keys(TICKS),tickName);store.set('tk',tickName);labels();audio();TICKS[tickName](0)};
 $('ending').onclick=()=>{endName=cycle(Object.keys(ENDS),endName);store.set('te',endName);labels();audio();ENDS[endName]()};
-floating('ring',stopTimer);floating('msg',stopTimer);floating('check');
+floating('ring',stopTimer);floating('msg',stopTimer);floating('up',stopTimer);floating('comment',()=>dismiss('comment'));floating('check');floating('cross');
+floating('diff');floating('qnum',()=>setNumber(qNo+1));
 $('arrange').onclick=()=>arrange(!arranging);
 addEventListener('resize',()=>{for(const id in HOME)if(!$(id).hasAttribute('hidden'))place(id)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTimer()});
@@ -287,10 +316,10 @@ function startRec(){if(!window.PadRec||rec)return;audio();PadRec.start(ac.sample
   PadRec.add(btoa(String.fromCharCode.apply(null,b)))};
  comp.connect(rec);rec.connect(ac.destination)}
 function stopRec(){if(!rec)return;rec.onaudioprocess=null;comp.disconnect(rec);rec.disconnect();rec=null;PadRec.stop()}
-function leaveRecording(){stopTimer();clearTimeout(checkTimer);if(!arranging)hide('check');stopRec();document.body.classList.remove('clean')}
-$('clean').onclick=()=>{arrange(false);startRec();document.body.classList.add('clean');document.documentElement.requestFullscreen?.().catch(()=>{})};
+function leaveRecording(){stopTimer();dismiss('check','cross');stopRec();document.body.classList.remove('clean');badges()}
+$('clean').onclick=()=>{arrange(false);startRec();document.body.classList.add('clean');badges();document.documentElement.requestFullscreen?.().catch(()=>{})};
 $('exit').onclick=()=>{if(arranging){arrange(false);return}leaveRecording();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
-document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('clean')});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('clean'))leaveRecording()});
 addEventListener('resize',resize);
 if(!paper&&color=='#ffffff')color=inks[0];
 mark();resize();
