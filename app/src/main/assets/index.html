@@ -64,7 +64,7 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
  </div>
  <div class="row">
   <button class="tgo"></button><button class="tdur"></button><button class="tok">&#10003; Correct</button>
-  <button id="tick"></button><button id="ending"></button><button class="tno">&#10007; Wrong</button><button class="tcm">&#128172; Comment card</button><button class="tlv"></button><button id="qtoggle"></button><button id="qreset">Restart numbering</button><button id="arrange">Move items</button>
+  <button id="tick"></button><button id="ending"></button><button class="tno">&#10007; Wrong</button><button class="tcm">&#128172; Comment card</button><button class="tlv"></button><button id="qtoggle"></button><button id="qreset">Restart numbering</button><button id="rubber"></button><button id="arrange">Move items</button>
  </div>
  <div class="row">
   <button id="eraser">Eraser</button><button id="undo">Undo</button><button id="clear">Clear</button>
@@ -226,6 +226,18 @@ $('arrange').onclick=()=>arrange(!arranging);
 addEventListener('resize',()=>{for(const id in HOME)if(!$(id).hasAttribute('hidden'))place(id)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTimer()});
 labels();
+// ---- eraser sounds ----
+const RUBBERS={
+ 'Soft rubber':{f:520,q:.9,g:1.3,grain:.3,hp:150,w:44,tap:[420,.35]},
+ 'Paper scrub':{f:1300,q:.7,g:.9,grain:.85,hp:350,w:44,tap:[800,.4]},
+ 'Squeaky rubber':{f:750,q:2,g:1.1,grain:.45,hp:200,w:44,tap:[600,.35],squeak:.025},
+ 'Chalk duster':{f:850,q:.3,g:.8,grain:.05,hp:120,w:44,tap:[300,.5]}};
+let rubber=store.get('er','Soft rubber');if(!RUBBERS[rubber])rubber='Soft rubber';
+function setRubber(n){rubber=n;store.set('er',n);S.Eraser=RUBBERS[n];delete noise.Eraser;$('rubber').textContent='Eraser sound: '+n}
+// play a short back-and-forth rub so the choice can be heard
+function rubPreview(){audio();use('Eraser');tap(S.Eraser);let i=0;const id=setInterval(()=>{move(Math.abs(Math.sin(i*Math.PI/8))*1.2,.6,'Eraser');if(++i>32){clearInterval(id);quiet();if(!live)use(cur)}},30)}
+$('rubber').onclick=()=>{const k=Object.keys(RUBBERS);setRubber(k[(k.indexOf(rubber)+1)%k.length]);rubPreview()};
+setRubber(rubber);
 // ---- drawing ----
 let W,H,D;
 function resize(){D=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;for(const c of [P,I]){c.width=W*D;c.height=H*D;c.getContext('2d').setTransform(D,0,0,D,0,0)}drawPaper();redraw()}
@@ -282,7 +294,9 @@ I.addEventListener('pointerdown',e=>{if(live||(e.pointerType=='touch'&&!finger))
 I.addEventListener('pointermove',e=>{if(!live||e.pointerId!=live.id)return;
  if(erasing(e)!=(live.name=='Eraser')){end();begin(e);return}
  const list=e.getCoalescedEvents?.();for(const c of (list&&list.length?list:[e])){const a=live.pts.at(-1),b=pt(c),d=Math.hypot(b.x-a.x,b.y-a.y);if(!d)continue;
-  live.pts.push(b);seg(a,b,live);move(d/Math.max(b.t-a.t,4),b.p,live.name);
+  live.pts.push(b);seg(a,b,live);
+  if(live.name=='Eraser'&&d>2){const ux=(b.x-a.x)/d,uy=(b.y-a.y)/d,u=live.dir;
+   if(u&&ux*u[0]+uy*u[1]<-.3&&b.t-(live.turn||0)>90){tap(S.Eraser);live.turn=b.t}live.dir=[ux,uy]}move(d/Math.max(b.t-a.t,4),b.p,live.name);
   dist+=d;if(S[live.name].clicks&&dist>S[live.name].clicks){tap(S[live.name]);dist=0}}});
 for(const n of ['pointerup','pointercancel','lostpointercapture'])I.addEventListener(n,e=>{if(live&&e.pointerId==live.id)end()});
 document.addEventListener('contextmenu',e=>e.preventDefault());
