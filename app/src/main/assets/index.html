@@ -20,6 +20,12 @@ input[type=range]{width:120px}
 #badge[hidden]{display:none}
 .clean #quick{display:flex}
 #quick{display:none;position:fixed;top:12px;left:12px;gap:8px;z-index:2}
+#tq{display:none;position:fixed;top:58px;left:12px;gap:8px;z-index:2}
+.clean #tq{display:flex}
+#ring{position:fixed;top:64px;left:50%;transform:translateX(-50%);width:96px;height:96px;z-index:2;cursor:pointer}
+#ring[hidden]{display:none}
+#ring circle{fill:#1f2430dd;stroke:#ffd166;stroke-width:7;transform:rotate(-90deg);transform-origin:50% 50%}
+#ring text{fill:#fff;font-size:34px;font-weight:700}
 #exit{position:fixed;top:12px;right:12px;display:none;background:#444b5ecc;z-index:2}
 .clean #bar{display:none}
 .clean #exit{display:block}
@@ -31,6 +37,8 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
 <pre id="log" hidden></pre>
 <div id="badge" hidden>Eraser on</div>
 <div id="quick"></div>
+<div id="tq"><button class="tgo"></button><button class="tdur"></button><button class="tok" aria-label="Correct answer sound">&#10003;</button></div>
+<svg id="ring" hidden viewBox="0 0 96 96" role="button" aria-label="Cancel timer"><circle cx="48" cy="48" r="43" pathLength="100" stroke-dasharray="100"/><text x="48" y="60" text-anchor="middle"></text></svg>
 <button id="exit">&#10005; Exit</button>
 <div id="bar">
  <div class="row" id="sounds"></div>
@@ -39,6 +47,10 @@ textarea{width:100%;height:40vh;font-size:17px;padding:10px;user-select:text;-we
   <button id="pap">Paper: Cream</button>
   <label>Size <input id="size" type="range" min="0.5" max="2.5" step="0.1" value="1"></label>
   <label>Volume <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></label>
+ </div>
+ <div class="row">
+  <button class="tgo"></button><button class="tdur"></button><button class="tok">&#10003; Correct</button>
+  <button id="tick"></button><button id="ending"></button>
  </div>
  <div class="row">
   <button id="eraser">Eraser</button><button id="undo">Undo</button><button id="clear">Clear</button>
@@ -110,6 +122,45 @@ function quiet(){if(!ac)return;clearTimeout(idle);for(const p of [gain.gain,og.g
 for(const n of ['pointerdown','pointerup','touchend','click','keydown'])addEventListener(n,audio,true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ac)audio()});
 function preview(){audio();tap(S[cur]);let i=0;const id=setInterval(()=>{if(S[cur].clicks){if(i%3==0)tap(S[cur])}else move(.4+Math.abs(Math.sin(i/4)),.6);if(++i>36){clearInterval(id);quiet()}},30)}
+// ---- quiz timer ----
+// one soft note: pitch f (sliding to f2), loudness l, length d seconds, after 'at' seconds
+function tone(f,l,d,at=0,f2=f,type='sine'){const t=ac.currentTime+.02+at,o=ac.createOscillator(),g=ac.createGain();o.type=type;
+ o.frequency.setValueAtTime(f,t);if(f2!=f)o.frequency.exponentialRampToValueAtTime(f2,t+Math.min(d,.09));
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(l,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+ o.connect(g).connect(master);o.start(t);o.stop(t+d+.05)}
+const TICKS={
+ 'Wooden tick':i=>{tone(i%2?720:900,.7,.09);tone(i%2?1900:2350,.2,.04)},
+ 'Water drops':i=>tone(i%2?480:560,.6,.18,0,i%2?1150:1350),
+ 'Tick-tock':i=>{tone(i%2?2100:3000,.35,.03,0,i%2?1500:2200,'square')},
+ 'Heartbeat':()=>{tone(150,.9,.16,0,70,'triangle');tone(130,.7,.18,.19,60,'triangle')}};
+const ENDS={
+ 'Singing bowl':()=>[[330,.45],[332,.35],[905,.18],[1660,.08]].forEach(([f,l])=>tone(f,l,4)),
+ 'Soft bell':()=>[[880,.4],[1760,.14],[2430,.07]].forEach(([f,l])=>tone(f,l,2)),
+ 'Wind chime':()=>[1319,1760,1568,2349,2093,2637].forEach((f,i)=>tone(f,.22,1.6,i*.13))};
+const sparkle=()=>[1568,2093,2637,3136,4186].forEach((f,i)=>tone(f,.2,.5,i*.07));
+const LENGTHS=[5,10,15,30,60];
+let dur=+store.get('td',10),tickName=store.get('tk','Wooden tick'),endName=store.get('te','Singing bowl'),timer=null;
+if(!LENGTHS.includes(dur))dur=10;if(!TICKS[tickName])tickName='Wooden tick';if(!ENDS[endName])endName='Singing bowl';
+function labels(){for(const b of document.querySelectorAll('.tgo'))b.textContent='\u23f1 Start';
+ for(const b of document.querySelectorAll('.tdur'))b.textContent=dur+'s';
+ $('tick').textContent='Tick: '+tickName;$('ending').textContent='End: '+endName}
+function stopTimer(){clearInterval(timer);timer=null;$('ring').setAttribute('hidden','')}
+function startTimer(){audio();stopTimer();const start=performance.now(),total=dur,tick=TICKS[tickName],end=ENDS[endName];let beat=0,next=0;
+ const step=()=>{const el=(performance.now()-start)/1000,left=total-el;
+  if(left<=0){stopTimer();end();return}
+  if(el>=next){tick(beat++);next+=(total-next<=3.01)?.5:1}
+  $('ring').querySelector('text').textContent=Math.ceil(left);
+  $('ring').querySelector('circle').style.strokeDashoffset=100*el/total};
+ $('ring').removeAttribute('hidden');timer=setInterval(step,40);step()}
+const cycle=(list,v)=>list[(list.indexOf(v)+1)%list.length];
+for(const b of document.querySelectorAll('.tgo'))b.onclick=startTimer;
+for(const b of document.querySelectorAll('.tdur'))b.onclick=()=>{dur=cycle(LENGTHS,dur);store.set('td',dur);labels()};
+for(const b of document.querySelectorAll('.tok'))b.onclick=()=>{audio();sparkle()};
+$('tick').onclick=()=>{tickName=cycle(Object.keys(TICKS),tickName);store.set('tk',tickName);labels();audio();TICKS[tickName](0)};
+$('ending').onclick=()=>{endName=cycle(Object.keys(ENDS),endName);store.set('te',endName);labels();audio();ENDS[endName]()};
+$('ring').addEventListener('click',stopTimer);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTimer()});
+labels();
 // ---- drawing ----
 let W,H,D;
 function resize(){D=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;for(const c of [P,I]){c.width=W*D;c.height=H*D;c.getContext('2d').setTransform(D,0,0,D,0,0)}drawPaper();redraw()}
@@ -202,7 +253,7 @@ function startRec(){if(!window.PadRec||rec)return;audio();PadRec.start(ac.sample
   PadRec.add(btoa(String.fromCharCode.apply(null,b)))};
  comp.connect(rec);rec.connect(ac.destination)}
 function stopRec(){if(!rec)return;rec.onaudioprocess=null;comp.disconnect(rec);rec.disconnect();rec=null;PadRec.stop()}
-function leaveRecording(){stopRec();document.body.classList.remove('clean')}
+function leaveRecording(){stopTimer();stopRec();document.body.classList.remove('clean')}
 $('clean').onclick=()=>{startRec();document.body.classList.add('clean');document.documentElement.requestFullscreen?.().catch(()=>{})};
 $('exit').onclick=()=>{leaveRecording();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('clean')});
